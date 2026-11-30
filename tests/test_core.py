@@ -116,19 +116,43 @@ class MapTest(unittest.TestCase):
   {
     "Name": "Some\\ttexture",
     "Source": "C:\\\\Game\\\\Blocks\\\\t.blk",
+    "PathID": -5,
     "Type": "Texture2D"
   },
   {
     "Name": "Pheony_Body",
     "Source": "C:/Game/Blocks/m1.blk",
     "Type": "Mesh"
+  },
+  {
+    "Name": "MAT_Pheony_Body",
+    "Source": "C:/Game/Blocks/mat.blk",
+    "PathID": 77,
+    "Type": "Material"
   }
 ]
 ''', encoding="utf-8")
         dst = Path(TMP) / "compact.tsv"
-        self.assertEqual(zx_build_map.compact(src, dst), 2)
+        tex = Path(TMP) / "texmap.tsv"
+        self.assertEqual(zx_build_map.compact(src, dst, tex), (2, 2))
         self.assertEqual(dst.read_text(encoding="utf-8").splitlines(),
                          ["Avatar_Female_Size02_Pheony_Model\tAnimator\ta.blk", "Pheony_Body\tMesh\tm1.blk"])
+        self.assertEqual(tex.read_text(encoding="utf-8").splitlines(),
+                         ["-5\tSome texture\tTexture2D\tt.blk", "77\tMAT_Pheony_Body\tMaterial\tmat.blk"])
+        self.assertEqual(zx_build_map.compact(src, dst), (2, 0))
+
+    def test_material_blks(self):
+        tm = {("1", "Material"): [("MAT_Pheony_Body", "b.blk")],
+              ("2", "Material"): [("MAT_Pheony_Body_T", "t.blk")],
+              ("3", "Material"): [("MAT_Pheony_Body_UI", "ui.blk")],
+              ("4", "Material"): [("MAT_Pheony_Hair_LOD3", "lod.blk")],
+              ("5", "Material"): [("MAT_PheonyTrickyCar_1", "car.blk")],
+              ("6", "Material"): [("MAT_Nostradamus_Face", "n.blk")],
+              ("7", "Texture2D"): [("MAT_Pheony_Fake", "tex.blk")]}
+        plan = {"code": "Nostradamus", "meshes": ["NuoCha_Body", "SeparateMesh_X_Hair"]}
+        self.assertEqual(zx_extract.material_prefixes(plan), {"Nostradamus", "NuoCha"})
+        self.assertEqual(zx_common.material_blks(tm, zx_common.material_regex(["Pheony"])), {"b.blk", "t.blk"})
+        self.assertEqual(zx_common.material_blks(tm, zx_common.material_regex(zx_extract.material_prefixes(plan))), {"n.blk"})
 
 
 class CommonTest(unittest.TestCase):

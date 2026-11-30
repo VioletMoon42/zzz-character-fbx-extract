@@ -207,13 +207,22 @@ def map_status():
         return "없음"
     v = json.loads(info.read_text(encoding="utf-8")).get("game_version")
     gv = Z.game_version()
-    return "최신" if (gv is None or v == gv) else f"오래됨 (지도 {v}, 게임 {gv})"
+    if not (gv is None or v == gv):
+        return f"오래됨 (지도 {v}, 게임 {gv})"
+    return "최신" if Z.texmap_file(need_cfg()).exists() else NO_TEXMAP
+
+
+NO_TEXMAP = "재질 지도 없음 (예전 버전으로 만든 지도)"
 
 
 def ensure_map():
     st = map_status()
     if st == "최신":
         return True
+    if st == NO_TEXMAP:
+        print("검색 지도에 재질·텍스처 지도가 없습니다. 이대로도 뽑을 수 있지만 메시 재질 칸이 틀릴 수 있습니다"
+              "(예: 몸 일부에 머리카락 재질). 지도를 다시 만들면 맞게 나옵니다 (약 7분, 빈 디스크 공간 약 5 GB).")
+        return run_py("zx_build_map.py") == 0 if yes("지금 다시 만들까요?") else True
     print(f"검색 지도: {st}. 지도를 만들어야 합니다 (약 7분, 빈 디스크 공간 약 5 GB).")
     if not yes("지금 만들까요?"):
         return False

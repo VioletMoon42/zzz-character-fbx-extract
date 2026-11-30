@@ -27,6 +27,7 @@ description: 젠레스 존 제로(ZZZ) 캐릭터의 게임 뼈대·모델·몸 �
 ## 작업 폴더 구성 (`ZX_ROOT`)
 - `config.json`: 게임 Blocks 경로, Blender, 덤프 루트, 도구 경로.
 - `map\zzz_map_compact.tsv`: 간추린 검색 지도(이름·종류·.blk, 약 17 MB). `map_info.json`에 만든 날짜와 게임 버전이 있다.
+- `map\zzz_texmap.tsv`: 재질·텍스처 지도(PathID·이름·종류·.blk, 약 14 MB). `zx_build_map.py`가 같은 번에 만든다. 없으면(예전 지도) 추출은 되지만 메시 재질 칸이 틀릴 수 있다고 알린다.
 - `aliases.json`: 표시 이름 → 게임 코드명 (예: Phoenix → Pheony).
 - `characters\<코드명>\`: 캐릭터별 결과.
 
@@ -87,3 +88,4 @@ description: 젠레스 존 제로(ZZZ) 캐릭터의 게임 뼈대·모델·몸 �
   - 도구 버전을 바꾸면 훅이 쓰는 내부 이름(Studio, Exporter, AssetItem)이 그대로인지 먼저 확인한다.
 - **로그**: CLI 콘솔 출력은 윈도우 OEM 코드 페이지(한국어 윈도우는 cp949)다. 스크립트가 알아서 변환해 `characters\<코드명>\log_*.txt`에 쓴다.
 - **지도 크기**: 전체 지도는 약 930만 항목, 3.5 GB JSON이다. 모델·뼈대·메시·동작만 남긴 간추린 지도는 30만 항목이다.
+- **재질·텍스처 .blk**: 렌더러의 재질 칸은 다른 `.blk`의 재질을 가리킨다. 그 `.blk`가 입력에 없으면 AnimeStudio가 엉뚱한 재질로 채운다(피닉스 몸에 `MAT_Pheony_Body` 대신 머리카락 재질, 텍스처 PNG도 3장). 그래서 `zx_extract.py`가 재질 지도에서 `MAT_<코드명 또는 메시 앞부분>_...`(UI·LOD용 빼고)이 든 `.blk`를 찾고, 재질 JSON의 텍스처 PathID로 텍스처 `.blk`도 찾아 함께 넣는다. 2026-11-30 이전에 뽑은 FBX는 재질 칸이 틀렸을 수 있다(뼈대·웨이트·동작은 상관없음).

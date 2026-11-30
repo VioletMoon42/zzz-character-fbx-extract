@@ -6,13 +6,15 @@
 import argparse
 import json
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from zx_common import (cfg, char_dir, copy_if_changed, game_version, has_path, hook_env, load_map,  # noqa: E402
-                       load_plan, make_blend, run_cli)
+from zx_common import (NO_TEXMAP, cfg, char_dir, copy_if_changed, game_version, has_path, hook_env,  # noqa: E402
+                       load_map, load_plan, load_texmap, make_blend, material_blks, material_regex,
+                       material_textures, run_cli, texmap_file)
 
 NO_CLIPS = r"^ZX_NO_CLIP_MATCHES$"   # 모델만 뽑을 때: 어떤 동작 이름에도 안 맞는 정규식
 
@@ -27,10 +29,56 @@ def clip_regex(plan, names=None, facial=False):
     return pre + ("" if facial else "(?!.*Facial)")
 
 
-def gather_input(plan, model_only, c):
-    """필요한 게임 파일을 input\\에 모으고 목록 파일을 쓴다."""
+def material_prefixes(plan):
+    """재질 이름(MAT_<접두어>_...)의 접두어 후보: 코드명과 메시 이름의 앞부분 (니콜은 코드명 Nostradamus, 메시 NuoCha_*)"""
+    pre = {plan["code"]}
+    for m in plan.get("meshes", []):
+        parts = m.split("_")
+        if parts[0] != "SeparateMesh" and len(parts) > 1:
+            pre.add(parts[0])
+    return pre
+
+
+_MAT_CACHE = {}
+
+
+def material_texture_blks(plan, c):
+    """이 캐릭터 재질·텍스처가 든 .blk 목록. 빠지면 AnimeStudio가 메시 재질 칸을 엉뚱한 재질로 채운다
+    (피닉스 몸에 MAT_Pheony_Body 대신 머리카락 재질, 텍스처 PNG도 몇 장만). 재질·텍스처 지도가 없으면 빈 목록."""
+    key = (plan["code"], tuple(sorted(material_prefixes(plan))))
+    if key in _MAT_CACHE:
+        return _MAT_CACHE[key]
+    tm = load_texmap(c)
+    if tm is None:
+        print("주의: " + NO_TEXMAP.format(texmap_file(c)))
+        _MAT_CACHE[key] = []
+        return []
     base = char_dir(plan["code"])
-    blks = sorted(set(plan["model_blks"] + plan["mesh_blks"] + ([] if model_only else plan["clip_blks"])))
+    src = Path(c["game_blocks"])
+    rx = material_regex(material_prefixes(plan))
+    mat = sorted(b for b in material_blks(tm, rx) if (src / b).exists())
+    inp = base / "input"
+    inp.mkdir(parents=True, exist_ok=True)
+    for b in mat:
+        copy_if_changed(src / b, inp / b)
+    tex = set()
+    if mat:
+        _, need, unresolved = material_textures(tm, [inp / b for b in mat], base / "mat_work", rx, base / "log_material.txt")
+        shutil.rmtree(base / "mat_work", ignore_errors=True)
+        tex = {b for bs in need.values() for b in bs if (src / b).exists()} - set(mat)
+        print(f"재질 .blk {len(mat)}개, 텍스처 .blk {len(tex)}개를 함께 넣습니다"
+              + (f" (지도에 없는 텍스처 {len(unresolved)}개)" if unresolved else ""))
+    else:
+        print(f"주의: 지도에서 {', '.join(sorted(material_prefixes(plan)))} 재질을 못 찾았습니다. 메시 재질 칸이 틀릴 수 있습니다.")
+    _MAT_CACHE[key] = sorted(set(mat) | tex)
+    return _MAT_CACHE[key]
+
+
+def gather_input(plan, model_only, c):
+    """필요한 게임 파일을 input\\에 모으고 목록 파일을 쓴다 (모델·메시 + 재질·텍스처 + 동작)."""
+    base = char_dir(plan["code"])
+    blks = sorted(set(plan["model_blks"] + plan["mesh_blks"] + ([] if model_only else plan["clip_blks"]))
+                  | set(material_texture_blks(plan, c)))
     src = Path(c["game_blocks"])
     missing = [b for b in blks if not (src / b).exists()]
     if missing:

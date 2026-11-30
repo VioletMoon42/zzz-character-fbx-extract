@@ -130,6 +130,89 @@ def load_map():
     return rows
 
 
+def texmap_file(c):
+    """재질·텍스처 지도: 간추린 지도 옆의 zzz_texmap.tsv (줄마다 PathID\t이름\t종류\t.blk, 종류는 Texture2D·Shader·Material)"""
+    return Path(c["map_file"]).parent / "zzz_texmap.tsv"
+
+
+def load_texmap(c):
+    """{(PathID, 종류): [(이름, .blk), ...]}. 지도가 없으면(재질 항목이 없던 옛 지도) None."""
+    p = texmap_file(c)
+    if not p.exists():
+        return None
+    by_id = {}
+    with open(p, encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) == 4:
+                by_id.setdefault((parts[0], parts[2]), []).append((parts[1], parts[3]))
+    return by_id
+
+
+NO_TEXMAP = ("재질·텍스처 지도({})가 없어서 재질 .blk를 못 찾습니다. 이대로 뽑으면 메시 재질 칸이 틀릴 수 있습니다"
+             "(예: 몸 일부에 머리카락 재질). 뼈대·웨이트·동작은 상관없습니다. "
+             "zx_build_map.py를 다시 돌리면(약 7분) 같이 만들어집니다.")
+
+
+def material_regex(prefixes):
+    """MAT_<접두어>... 재질 이름 정규식. UI용(_UI)·먼 거리용(_LODn) 재질은 뺀다."""
+    alt = "|".join(re.escape(p) for p in sorted(set(prefixes)))
+    return re.compile(r"^MAT_(?:" + alt + r")(?:_.*)?(?<!_UI)(?<!_LOD\d)$")
+
+
+def material_blks(tm, rx):
+    """이름이 rx에 맞는 재질이 든 .blk들"""
+    return {b for (_, typ), hits in tm.items() if typ == "Material" for n, b in hits if rx.match(n)}
+
+
+def link_dir(d, files):
+    """파일들을 한 폴더에 모은다(CLI는 폴더를 받는다). 같은 드라이브면 하드링크라 복사가 없다."""
+    d = Path(d)
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    for f in files:
+        f = Path(f)
+        try:
+            os.link(f, d / f.name)
+        except OSError:
+            shutil.copy2(f, d / f.name)
+    return d
+
+
+def material_textures(tm, mat_files, work, rx, log):
+    """재질 .blk에서 재질 JSON을 뽑아 텍스처를 찾는다.
+    AnimeStudio 재질 JSON은 다른 .blk에 있는 텍스처의 Name이 비어 있어서 지도로 채운다.
+    돌려주는 값: (재질 이름 → JSON, 텍스처 이름 → 그 텍스처가 든 .blk 집합, 못 찾은 텍스처 [재질, 칸, PathID])"""
+    work = Path(work)
+    out = work / "mat_json"
+    if out.exists():
+        shutil.rmtree(out)
+    code, _ = run_cli([link_dir(work / "mat_input", mat_files), out, "--game", "ZZZ",
+                       "--types", "Material", "--export_type", "JSON", "--silent"], log=log)
+    shutil.rmtree(work / "mat_input", ignore_errors=True)
+    if code != 0:
+        raise SystemExit(f"재질 JSON 추출 실패. 로그: {log}")
+    mats, need, unresolved = {}, {}, []
+    for jp in sorted(out.rglob("*.json")):
+        if not rx.match(jp.stem):
+            continue
+        js = json.loads(jp.read_text(encoding="utf-8"))
+        for slot, ent in js.get("m_SavedProperties", {}).get("m_TexEnvs", {}).items():
+            t = ent.get("m_Texture") or {}
+            if t.get("IsNull") or "m_PathID" not in t:
+                continue
+            hit = tm.get((str(t["m_PathID"]), "Texture2D"))
+            if not hit:
+                unresolved.append([jp.stem, slot, t["m_PathID"]])
+                continue
+            if not t.get("Name"):
+                t["Name"] = hit[0][0]
+            need.setdefault(t["Name"], set()).update(b for _, b in hit)
+        mats[jp.stem] = js
+    return mats, need, unresolved
+
+
 def char_dir(code):
     return ROOT / "characters" / code
 
