@@ -1,4 +1,4 @@
-# 게임 파일 검색 지도를 만든다 (처음 한 번, 그리고 게임 업데이트 뒤). 게임 폴더는 읽기만 한다.
+﻿# 게임 파일 검색 지도를 만든다 (처음 한 번, 그리고 게임 업데이트 뒤). 게임 폴더는 읽기만 한다.
 #   python -X utf8 zx_build_map.py               CLI로 전체 지도를 만든 뒤(약 7분) 간추리고, 큰 임시 JSON(약 3.5 GB)은 지운다
 #   python -X utf8 zx_build_map.py --from <json>  이미 있는 전체 지도 JSON에서 간추리기만 한다 (그 JSON은 그대로 둔다)
 # 간추린 지도에는 Animator, Avatar, Mesh, AnimationClip만 남긴다 (줄마다 이름\t종류\t.blk 이름).

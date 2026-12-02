@@ -1,4 +1,4 @@
-# 동작 FBX가 실제로 움직이는지 확인한다: 동작(Action)마다 길이와, 몇 프레임에서 뼈가 rest 대비 얼마나 움직이는지 (FBX는 읽기만)
+﻿# 동작 FBX가 실제로 움직이는지 확인한다: 동작(Action)마다 길이와, 몇 프레임에서 뼈가 rest 대비 얼마나 움직이는지 (FBX는 읽기만)
 # blender -b --factory-startup --python zx_check_anim_blender.py -- <fbx> <출력 json>
 import bpy, sys, json
 import numpy as np

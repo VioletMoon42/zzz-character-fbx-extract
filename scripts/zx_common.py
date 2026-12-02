@@ -1,4 +1,4 @@
-# zzz-character-fbx-extract 공용 설정·도우미
+﻿# zzz-character-fbx-extract 공용 설정·도우미
 # 작업 폴더(ROOT): 환경 변수 ZX_ROOT, 없으면 사용자 폴더의 ZZZ_CharacterFBX
 # 설정 파일: <ROOT>\config.json. 없으면 틀을 만들고 멈춘다. 경로를 채운 뒤 다시 돌린다 (또는 zx.py setup).
 import ctypes
@@ -90,10 +90,35 @@ def run_cli(args, env_extra=None, log=None):
     return r.returncode, text
 
 
-def hook_env(c, list_file, out_dir, model_animator, clips_regex):
-    """ExtractHook.dll에 넘길 환경 변수. model_animator는 정확한 이름, clips_regex는 동작 이름 정규식."""
-    return {"DOTNET_STARTUP_HOOKS": c["hook_dll"], "ZX_LIST": str(list_file), "ZX_OUT": str(out_dir),
-            "ZX_MODEL": "^" + re.escape(model_animator) + "$", "ZX_CLIPS": clips_regex}
+CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+HOOK_SRC = Path(__file__).parent / "ExtractHook.cs"
+
+
+def build_hook(hook):
+    """ExtractHook.dll이 없거나 ExtractHook.cs보다 오래됐으면 다시 빌드한다 (새 버전을 받은 뒤 setup을 안 돌려도 맞게).
+    돌려주는 값: 오류 글 (문제없으면 None)"""
+    hook = Path(hook)
+    if hook.exists() and hook.stat().st_mtime >= HOOK_SRC.stat().st_mtime:
+        return None
+    if not CSC.exists():
+        return f"훅을 빌드할 csc.exe가 없습니다: {CSC} (.NET Framework 4.x가 필요합니다)"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([str(CSC), "-nologo", "-target:library", f"-out:{hook}", str(HOOK_SRC)],
+                       capture_output=True, text=True, errors="replace")
+    if r.returncode != 0 or not hook.exists():
+        return "훅 빌드 실패:\n" + r.stdout + r.stderr
+    print(f"훅을 새 버전으로 다시 빌드했습니다: {hook}")
+    return None
+
+
+def hook_env(c, list_file, out_dir, model_animator, clips_regex, model_blks=()):
+    """ExtractHook.dll에 넘길 환경 변수. model_animator는 정확한 이름, clips_regex는 동작 이름 정규식.
+    model_blks: 같은 이름 모델이 여러 파일에 있을 때 먼저 쓸 모델 파일 (동작 파일 안의 연출용 사본은 재질이 엉뚱하다)."""
+    env = {"DOTNET_STARTUP_HOOKS": c["hook_dll"], "ZX_LIST": str(list_file), "ZX_OUT": str(out_dir),
+           "ZX_MODEL": "^" + re.escape(model_animator) + "$", "ZX_CLIPS": clips_regex}
+    if model_blks:
+        env["ZX_PREFER"] = "|".join(model_blks)
+    return env
 
 
 def run_blender(script, args, log):

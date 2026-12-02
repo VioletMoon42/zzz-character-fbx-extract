@@ -1,4 +1,4 @@
-# 뽑은 FBX를 바로 쓸 수 있는 .blend로 만든다 (FBX는 읽기만, 같은 폴더에 <이름>.blend)
+﻿# 뽑은 FBX를 바로 쓸 수 있는 .blend로 만든다 (FBX는 읽기만, 같은 폴더에 <이름>.blend)
 #   blender -b --factory-startup --python zx_make_blend_blender.py -- <fbx> <출력 .blend>
 # - 실제 크기(가져오기 Scale 100: 키 약 1.5 m), 60 fps, 텍스처가 보이는 머티리얼 미리보기
 # - 동작이 여러 개면 NLA로 타임라인 하나에 이어 붙이고, 동작마다 이름표(마커)를 단다.

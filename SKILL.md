@@ -83,8 +83,9 @@ description: 젠레스 존 제로(ZZZ) 캐릭터의 게임 뼈대·모델·몸 �
 - **훅이 필요한 이유**: CLI는 입력 폴더의 파일을 **하나씩 따로** 읽고 내보낸다. ZZZ는 몸 메시(SeparateMesh)와 동작이 모델과 다른 `.blk`에 있어서, CLI만으로는 뼈대·머리카락만 나온다.
   - CAB 지도로 의존성을 풀어도 SeparateMesh는 따라오지 않았다.
 - **훅이 하는 일**: `ExtractHook.dll`(DOTNET_STARTUP_HOOKS)은 CLI 프로세스 안에서 CLI 자체 코드를 그대로 부른다(Studio.assetsManager.LoadFiles(전체 파일) → Studio.BuildAssetData → Exporter.ExportAnimator(모델, 출력, 동작 목록)). CLI 코드는 고치지 않는다.
-  - 환경 변수: `ZX_LIST`, `ZX_OUT`, `ZX_MODEL`, `ZX_CLIPS`, `ZX_DRY=1`(확인만).
-  - 빌드는 윈도우 내장 csc(.NET Framework) 하나로 끝난다.
+  - 환경 변수: `ZX_LIST`, `ZX_OUT`, `ZX_MODEL`, `ZX_CLIPS`, `ZX_DRY=1`(확인만), `ZX_PREFER`(먼저 쓸 모델 파일), `ZX_PICK=n`(n번째 후보만).
+  - 같은 이름 모델이 여러 파일에 있으면(로빈·Lindverne처럼 동작 파일 안에 연출용 사본이 있음) plan의 모델 파일에서 나온 후보를 먼저 쓰고, 실패하면 다음 후보로 넘어간다. 연출용 사본은 이펙트 재질이 붙거나 뼈대 정보가 없다.
+  - 빌드는 윈도우 내장 csc(.NET Framework) 하나로 끝난다. 추출할 때 훅이 `ExtractHook.cs`보다 오래됐으면 저절로 다시 빌드한다.
   - 도구 버전을 바꾸면 훅이 쓰는 내부 이름(Studio, Exporter, AssetItem)이 그대로인지 먼저 확인한다.
 - **로그**: CLI 콘솔 출력은 윈도우 OEM 코드 페이지(한국어 윈도우는 cp949)다. 스크립트가 알아서 변환해 `characters\<코드명>\log_*.txt`에 쓴다.
 - **지도 크기**: 전체 지도는 약 930만 항목, 3.5 GB JSON이다. 모델·뼈대·메시·동작만 남긴 간추린 지도는 30만 항목이다.

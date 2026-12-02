@@ -1,4 +1,4 @@
-# zzz-character-fbx-extract 한곳 실행기. 인자 없이 돌리면 메뉴가 나온다 (zzz-character-fbx-extract.bat 더블클릭).
+﻿# zzz-character-fbx-extract 한곳 실행기. 인자 없이 돌리면 메뉴가 나온다 (zzz-character-fbx-extract.bat 더블클릭).
 #   python zx.py setup                  설정 만들기 (게임·Blender·도구 위치 찾기, 훅 빌드)
 #   python zx.py extract <이름> [옵션]   찾기 + 뽑기 (지도가 없거나 오래되면 먼저 만든다)
 #       옵션: --code <코드명>  --clips <동작 이름 앞부분 정규식, 예: "Idle_Loop|Evade">  --with-facial  --model-only
@@ -28,7 +28,6 @@ import zx_extract  # noqa: E402
 import zx_find  # noqa: E402
 
 GAME_SUB = Path("ZenlessZoneZero Game") / "ZenlessZoneZero_Data" / "StreamingAssets" / "Blocks"
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 ADDON = HERE.parent / "blender_addon" / "zzz_character_fbx_tools.py"
 LINKS = {
     "AnimeStudioUltimate 1.8.1": "https://github.com/LegionInstaller/AnimeStudioUltimate/releases",
@@ -159,15 +158,9 @@ def setup():
     hook = Path(c["hook_dll"])
     if "<" in str(hook):
         hook = tools / "hook" / "ExtractHook.dll"
-    src = HERE / "ExtractHook.cs"
-    if not hook.exists() or hook.stat().st_mtime < src.stat().st_mtime:   # 없거나 소스가 더 새것이면 다시 빌드
-        hook.parent.mkdir(parents=True, exist_ok=True)
-        if not CSC.exists():
-            print(f"훅을 빌드할 csc.exe가 없습니다: {CSC} (.NET Framework 4.x가 필요합니다)"); return False
-        r = subprocess.run([str(CSC), "-nologo", "-target:library", f"-out:{hook}", str(src)],
-                           capture_output=True, text=True, errors="replace")
-        if r.returncode != 0 or not hook.exists():
-            print("훅 빌드 실패:\n" + r.stdout + r.stderr); return False
+    err = Z.build_hook(hook)   # 없거나 소스가 더 새것이면 다시 빌드
+    if err:
+        print(err); return False
     c["hook_dll"] = str(hook); print(f"✓ 훅: {hook}")
 
     b = keep("blender", Path.is_file) or find_blender()

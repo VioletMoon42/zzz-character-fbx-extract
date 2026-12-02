@@ -1,4 +1,4 @@
-# 캐릭터 이름으로 게임 속 이름(코드명)·모델·메시·동작이 든 게임 파일(.blk)을 찾아 plan.json을 만든다 (읽기만)
+﻿# 캐릭터 이름으로 게임 속 이름(코드명)·모델·메시·동작이 든 게임 파일(.blk)을 찾아 plan.json을 만든다 (읽기만)
 #   python -X utf8 zx_find.py <이름>                 예: Astra, Phoenix(→ Pheony), Claret
 #   python -X utf8 zx_find.py <이름> --code <코드명>  후보가 여럿일 때 코드명을 직접 고른다
 # 결과: <ROOT>\characters\<코드명>\plan.json. 못 찾으면 후보를 출력한다.

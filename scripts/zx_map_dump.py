@@ -1,4 +1,4 @@
-# 게임 FBX(모델만)와 ZZ-Model-Importer-Assets 덤프를 맞춰, 부위(Body/Torso/Legs/Hair...)마다
+﻿# 게임 FBX(모델만)와 ZZ-Model-Importer-Assets 덤프를 맞춰, 부위(Body/Torso/Legs/Hair...)마다
 # "덤프 팔레트 번호 → 실제 뼈 이름" 표를 만들고 검산한다.
 #   python -X utf8 zx_map_dump.py <코드명> [덤프 폴더 이름 또는 전체 경로]
 #   (덤프 폴더를 안 주면 plan의 input_name → dump_root\<이름> 을 시도)

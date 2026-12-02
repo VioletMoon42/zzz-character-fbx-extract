@@ -1,4 +1,4 @@
-# plan.json대로 게임 파일 사본을 모아 FBX를 뽑는다: 모델만(model\) / 모델 + 몸 동작 전체(anim\)
+﻿# plan.json대로 게임 파일 사본을 모아 FBX를 뽑는다: 모델만(model\) / 모델 + 몸 동작 전체(anim\)
 #   python -X utf8 zx_extract.py <코드명> [--clips <동작 이름 정규식>] [--with-facial] [--model-only] [--out <폴더 이름>]
 #   --clips는 "_Ani_" 다음 동작 이름의 앞부분에 맞춘다. 예: --clips "Idle_Loop|Attack_Normal_01"
 # 게임 폴더는 읽기만 한다(필요한 .blk만 characters\<코드명>\input에 복사, 게임 업데이트로 바뀐 파일은 새로 복사).
@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from zx_common import (NO_TEXMAP, cfg, char_dir, copy_if_changed, game_version, has_path, hook_env,  # noqa: E402
+from zx_common import (NO_TEXMAP, build_hook, cfg, char_dir, copy_if_changed, game_version, has_path, hook_env,  # noqa: E402
                        load_map, load_plan, load_texmap, make_blend, material_blks, material_regex,
                        material_textures, run_cli, texmap_file)
 
@@ -95,8 +95,10 @@ def gather_input(plan, model_only, c):
 
 
 def weapon_models(plan):
-    """같은 캐릭터의 무기 모델 코드 (예: Pheony_Weapon)"""
-    return [m for m in plan.get("other_models_same_code_prefix", []) if m.endswith("_Weapon")]
+    """같은 캐릭터의 무기 모델 코드 (예: Pheony_Weapon). 스킨의 무기(Robin_Cosmic_Weapon처럼 다른 모델 코드로 시작)는 뺀다."""
+    others = plan.get("other_models_same_code_prefix", [])
+    skins = [o for o in others if not o.endswith("_Weapon")]
+    return [m for m in others if m.endswith("_Weapon") and not any(m.startswith(s + "_") for s in skins)]
 
 
 def export_weapons(plan, c, clip_rx, outname="anim"):
@@ -128,7 +130,7 @@ def export(plan, c, lst, outname, clip_rx, blend=False, extras=()):
         return None
     t0 = time.time()
     log = base / f"log_{outname}.txt"
-    code, text = run_cli(["x", "x", "--game", "ZZZ"], env_extra=hook_env(c, lst, out, plan["model_animator"], clip_rx), log=log)
+    code, text = run_cli(["x", "x", "--game", "ZZZ"], env_extra=hook_env(c, lst, out, plan["model_animator"], clip_rx, plan.get("model_blks", ())), log=log)
     fbx = sorted(out.glob("*.fbx")) if out.exists() else []
     hook = [ln for ln in text.splitlines() if ln.startswith("[훅") or "SeparateMesh attached" in ln]
     clips = next((int(m.group(1)) for ln in hook for m in [re.match(r"\[훅\] 동작 (\d+)개", ln)] if m), None)
@@ -182,6 +184,9 @@ def main():
     ap.add_argument("--no-weapon", action="store_true", help="무기를 뽑지 않는다 (기본: 무기 모델이 있으면 같은 동작으로 함께 뽑아 .blend에 넣는다)")
     a = ap.parse_args()
     c = cfg()
+    err = build_hook(c["hook_dll"])   # 새 버전을 받은 뒤 setup을 안 돌렸어도 훅을 맞춘다
+    if err:
+        raise SystemExit(err)
     plan = load_plan(a.code)
     gv = game_version()
     if plan.get("game_version") and gv and plan["game_version"] != gv:

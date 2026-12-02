@@ -101,27 +101,73 @@ internal class StartupHook {
         var exportable = (IList)studio.GetField("exportableAssets", BindingFlags.Public | BindingFlags.Static).GetValue(null);
 
         var fText = itemT.GetField("Text"); var fType = itemT.GetField("Type");
-        object animator = null;
+        // 같은 이름의 Animator가 여러 개일 수 있다 (예: Robin_Model은 연출용 사본이 동작 파일 안에도 있다).
+        // 뼈대 정보(Avatar)가 없는 사본은 내보내다 실패하니, 실패하면 다음 후보로 넘어간다.
+        var animators = new List<object>();
         var clips = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(itemT));
         var seen = new HashSet<string>();
         foreach (var it in exportable) {
             string text = (string)fText.GetValue(it); string type = fType.GetValue(it).ToString();
             if (type == "Animator" && modelRx.IsMatch(text)) {
-                if (animator == null) animator = it;
-                Console.WriteLine("[훅] 모델: " + text);
+                animators.Add(it);
+                Console.WriteLine("[훅] 모델 후보 " + animators.Count + ": " + text + " (" + SourceName(it) + ")");
             } else if (type == "AnimationClip" && clipRx.IsMatch(text) && seen.Add(text)) {
                 clips.Add(it);
             }
         }
         Console.WriteLine("[훅] 동작 " + clips.Count + "개");
         foreach (var it in clips) Console.WriteLine("    " + fText.GetValue(it));
-        if (animator == null) throw new Exception("모델(Animator)을 못 찾음");
+        if (animators.Count == 0) throw new Exception("모델(Animator)을 못 찾음");
         if (dry) { Console.WriteLine("[훅] 확인만 하고 끝냄 (ZX_DRY=1)"); return; }
 
-        Directory.CreateDirectory(outDir);
+        // ZX_PREFER=a.blk|b.blk: 모델 파일(plan의 model_blks)에서 나온 후보를 앞으로 (동작 파일 안의 연출용 사본은 재질이 엉뚱하다)
+        string prefer = Environment.GetEnvironmentVariable("ZX_PREFER");
+        if (!string.IsNullOrEmpty(prefer)) {
+            var want = new HashSet<string>(prefer.Split('|'), StringComparer.OrdinalIgnoreCase);
+            animators = animators.Where(a => want.Contains(SourceName(a))).Concat(animators.Where(a => !want.Contains(SourceName(a)))).ToList();
+            Console.WriteLine("[훅] 모델 파일 후보를 먼저: " + string.Join(", ", animators.Select(SourceName)));
+        }
         var exp = exporter.GetMethod("ExportAnimator", BindingFlags.Public | BindingFlags.Static);
-        var ok = exp.Invoke(null, new object[] { animator, outDir, clips });
-        Console.WriteLine("[훅] 내보내기 결과: " + ok);
+        // ZX_PICK=n: n번째 후보만 내보낸다 (재질이 엉뚱하게 붙은 후보를 피해 다시 뽑을 때)
+        int pick;
+        string pickText = Environment.GetEnvironmentVariable("ZX_PICK");
+        if (!string.IsNullOrEmpty(pickText) && int.TryParse(pickText, out pick)) {
+            if (pick < 1 || pick > animators.Count) throw new Exception("ZX_PICK 범위 밖: " + pick + " (후보 " + animators.Count + "개)");
+            animators = new List<object> { animators[pick - 1] };
+            Console.WriteLine("[훅] 후보 " + pick + "만 씁니다");
+        }
+        for (int i = 0; i < animators.Count; i++) {
+            Directory.CreateDirectory(outDir);
+            try {
+                var ok = exp.Invoke(null, new object[] { animators[i], outDir, clips });
+                Console.WriteLine("[훅] 내보내기 결과 (후보 " + (i + 1) + "): " + ok);
+                return;
+            } catch (TargetInvocationException ex) {
+                var e = ex.InnerException ?? ex;
+                if (i == animators.Count - 1) throw;
+                Console.WriteLine("[훅] 후보 " + (i + 1) + " 실패, 다음 후보로: " + e.Message);
+                Directory.Delete(outDir, true);   // 방금 이 훅이 만든 (처음엔 비어 있던) 출력 폴더만 비운다
+            }
+        }
+    }
+
+    // 항목이 들어 있던 게임 파일 이름 (못 읽으면 "?")
+    static string SourceName(object item) {
+        try {
+            object asset = Get(item, "Asset");
+            object file = Get(asset, "assetsFile");
+            object name = Get(file, "originalPath") ?? Get(file, "fullName") ?? Get(file, "fileName");
+            return name == null ? "?" : Path.GetFileName(name.ToString().Split('|')[0]);
+        } catch { return "?"; }
+    }
+
+    static object Get(object o, string name) {
+        if (o == null) return null;
+        var t = o.GetType();
+        var f = t.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        if (f != null) return f.GetValue(o);
+        var p = t.GetProperty(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        return p != null ? p.GetValue(o, null) : null;
     }
 
     static void SetMember(object o, string name, object v) {

@@ -1,4 +1,4 @@
-# 게임 파일 없이 돌아가는 단위 테스트:  python -m unittest discover -s tests
+﻿# 게임 파일 없이 돌아가는 단위 테스트:  python -m unittest discover -s tests
 import json
 import os
 import sys
@@ -140,6 +140,12 @@ class MapTest(unittest.TestCase):
         self.assertEqual(tex.read_text(encoding="utf-8").splitlines(),
                          ["-5\tSome texture\tTexture2D\tt.blk", "77\tMAT_Pheony_Body\tMaterial\tmat.blk"])
         self.assertEqual(zx_build_map.compact(src, dst), (2, 0))
+
+    def test_weapon_models_skip_skin_weapons(self):
+        plan = {"other_models_same_code_prefix": ["Robin_Cosmic", "Robin_Cosmic_Weapon", "Robin_Weapon"]}
+        self.assertEqual(zx_extract.weapon_models(plan), ["Robin_Weapon"])
+        self.assertEqual(zx_extract.weapon_models({"other_models_same_code_prefix": ["Robin_Cosmic_Weapon"]}),
+                         ["Robin_Cosmic_Weapon"])
 
     def test_material_blks(self):
         tm = {("1", "Material"): [("MAT_Pheony_Body", "b.blk")],
