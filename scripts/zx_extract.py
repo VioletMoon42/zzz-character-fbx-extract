@@ -198,7 +198,9 @@ def main():
                          "(예: SeedSr는 Seed 모델 안에 있음). 다른 후보 이름으로 해 보세요.")
     clip_rx = clip_regex(plan, a.clips, a.with_facial)
     rx = re.compile(clip_rx)   # 잘못된 정규식이면 여기서 바로 알린다
-    if a.clips and not a.model_only and plan.get("body_clips") and not any(rx.match(n) for n in plan["body_clips"]):
+    # 미리 확인은 몸 동작 목록으로만 할 수 있다 (plan에 얼굴 동작 이름은 없음) → --with-facial이면 건너뛴다
+    if a.clips and not a.model_only and not a.with_facial and plan.get("body_clips") \
+            and not any(rx.match(n) for n in plan["body_clips"]):
         names = [n.split("_Ani_", 1)[1] for n in plan["body_clips"]]
         raise SystemExit(f"--clips '{a.clips}'에 맞는 동작이 없습니다. 이 캐릭터의 동작 예: {', '.join(names[:8])} …")
     weapons = []

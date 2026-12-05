@@ -220,5 +220,20 @@ class DumpTest(unittest.TestCase):
         self.assertEqual((tuple(p), tuple(sg), s), ((0, 1, 2), (-1, 1, 1), 0.01))
 
 
+    def test_nearest_in_mesh_reads_own_vertex(self):
+        """다른 메시에 맞은 정점도 대표 메시 안의 번호로 돌려준다 (예전에는 다른 메시 번호를 그대로 써서 틀리거나 넘쳤다)"""
+        from scipy.spatial import cKDTree
+        body = np.arange(30, dtype=float).reshape(10, 3)                 # 정점 10개
+        big = np.arange(300, dtype=float).reshape(100, 3) + 1000          # 멀리 있는 큰 메시 100개
+        meshes = {"Body": {"co": body}, "Big": {"co": big}}
+        names = list(meshes)
+        allco = np.concatenate([body, big])
+        owner = np.r_[np.zeros(10, int), np.ones(100, int)]
+        q = np.r_[body[[2, 5, 7]], big[[80]]]                             # 셋은 Body, 하나는 Big의 80번
+        mk, order, dd, other = self.m.nearest_in_mesh(q, cKDTree(allco), owner, names, meshes)
+        self.assertEqual((mk, other), ("Body", 1))
+        self.assertEqual(list(order[:3]), [2, 5, 7])
+        self.assertTrue(all(0 <= i < len(body) for i in order))           # 범위를 넘지 않는다
+
 if __name__ == "__main__":
     unittest.main()

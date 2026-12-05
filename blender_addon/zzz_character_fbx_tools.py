@@ -29,6 +29,7 @@ bl_info = {
 }
 
 TAG = "zzz_fbx_source"          # 불러온 게임 오브젝트 표시 (값 = 원본 .blend 경로)
+EXTRA = "zzz_fbx_extra"         # 같이 불러온 무기·보조 메시·보조 뼈대 (게임 몸으로 쓰지 않음)
 TEST_COLL = "게임 뼈대 시험"
 # 자료끼리 단위 차이는 100배(cm↔m)뿐이다. 0.1·10을 넣으면 작게 줄인 사본이 몸 점들 사이에 묻혀 거리가 짧게 나와 잘못 고른다
 SCALES = (1.0, 0.01, 100.0)
@@ -357,9 +358,16 @@ class ZZZFBX_OT_load(bpy.types.Operator, ImportHelper):
         coll = bpy.data.collections.new(Path(path).stem)
         context.scene.collection.children.link(coll)
         objs = list(s.objects)
-        for o in objs:
+        # 장면 바로 아래 오브젝트(뼈대·몸 메시)만 게임 캐릭터로 표시한다.
+        # 무기·앞머리 그림자·보조 뼈대는 하위 컬렉션째 옮겨 꺼 둔 상태를 유지하고, 몸 대조·웨이트 옮기기 원본에서 뺀다
+        for o in s.collection.objects:
             coll.objects.link(o)
             o[TAG] = path
+        for ch in list(s.collection.children):
+            coll.children.link(ch)
+            for o in ch.all_objects:
+                if TAG not in o:
+                    o[EXTRA] = path
         sc = context.scene
         sc.render.fps, sc.render.fps_base = s.render.fps, s.render.fps_base
         sc.frame_start, sc.frame_end = s.frame_start, s.frame_end
@@ -387,7 +395,7 @@ class ZZZFBX_OT_bind(bpy.types.Operator):
             self.report({"ERROR"}, "먼저 '게임 캐릭터 불러오기'로 게임 캐릭터를 가져오세요")
             return {"CANCELLED"}
         body = [o for o in game_objects(context) if o.type == "MESH"]
-        sel = [o for o in context.selected_objects if o.type == "MESH" and TAG not in o]
+        sel = [o for o in context.selected_objects if o.type == "MESH" and TAG not in o and EXTRA not in o]
         if not sel:
             self.report({"ERROR"}, "붙일 내 메시를 선택하세요 (불러온 게임 메시 말고)")
             return {"CANCELLED"}

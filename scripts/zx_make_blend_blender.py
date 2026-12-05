@@ -474,7 +474,7 @@ def add_extra(path):
     print(f"EXTRA {path.name}: objects={len(new)} strips={placed}")
 
 
-if len(clips) > 1:
+if clips:   # 동작이 하나여도 이름표가 있으니 무기를 같은 자리에 놓을 수 있다
     for p in extras:
         add_extra(p)
 sc.frame_set(sc.frame_start)
