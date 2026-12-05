@@ -315,13 +315,14 @@ def dump(a):
         print("덤프 대조에는 numpy, scipy가 필요합니다:  python -m pip install numpy scipy")
         return 1
     code = a.code or ask("게임 속 이름")
-    Z.load_plan(code)
+    plan = Z.load_plan(code)
     folder = a.dump
     if not folder:
         names = sorted(p.name for p in root.iterdir() if p.is_dir())
         guess = [nm for nm in names if nm.lower().startswith(code.lower()[:4])]
         print("덤프 폴더 후보:", ", ".join(guess or names[:20]))
-        folder = ask("덤프 폴더 이름", guess[0] if guess else "")
+        # 비워 두면 zx_map_dump.py와 같게 plan의 처음 입력한 이름 폴더를 쓴다 (결과 위치도 그 이름으로 찾는다)
+        folder = ask("덤프 폴더 이름", guess[0] if guess else plan["input_name"])
     print("대조 중 (처음에는 Blender로 모델을 읽느라 1~2분 걸립니다)...")
     r = subprocess.run([sys.executable, "-X", "utf8", str(HERE / "zx_map_dump.py"), code, folder],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -355,12 +356,14 @@ def blend(a):
     base = Z.char_dir(code)
     is_wpn = lambda d: d.name.lower().endswith("weapon")   # 무기 폴더(<동작 폴더>_weapon)는 그 동작 폴더의 .blend에 같이 넣는다
 
+    plan_p = base / "plan.json"
+    wnames = zx_extract.weapon_models(json.loads(plan_p.read_text(encoding="utf-8"))) if plan_p.exists() else []
+
     def weapons_for(folder):
-        """<folder>_weapon 또는 무기가 여럿일 때 <folder>_<코드>_Weapon"""
-        n = folder + "_"
-        ds = [d for d in base.glob(n + "*") if d.is_dir() and is_wpn(d)
-              and (d.name == n + "weapon" or d.name[len(n):].count("_") == 1)]
-        return sorted(w for d in ds for w in d.glob("*.fbx"))
+        """<folder>_weapon 또는 무기가 여럿일 때 <folder>_<무기 코드> (zx_extract.export_weapons와 같은 이름만.
+        anim_idle_weapon 같은 다른 동작 폴더의 무기는 anim에 넣지 않는다)"""
+        ds = [base / f"{folder}_weapon"] + [base / f"{folder}_{w}" for w in wnames]
+        return sorted(w for d in ds if d.is_dir() for w in d.glob("*.fbx"))
 
     fbxs = sorted(f for d in ("model", "anim") for f in (base / d).glob("*.fbx")) + \
         sorted(f for d in base.glob("anim_*") if not is_wpn(d) for f in d.glob("*.fbx"))

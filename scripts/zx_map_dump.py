@@ -71,6 +71,18 @@ def best_axis_nearest(dp, tree):
     return best
 
 
+def nearest_in_mesh(q, tree, owner, names, meshes):
+    """덤프 정점 q(FBX 좌표)를 가장 많이 맞은 메시 하나에 짝짓는다.
+    돌려주는 값: (메시 이름, 그 메시 안 정점 번호, 거리, 다른 메시에 먼저 맞은 정점 수)
+    전체 트리에서 고른 번호는 메시마다 0부터 다시 세는 번호라, 다른 메시에 맞은 정점을 대표 메시 번호로 읽으면
+    엉뚱한 정점의 웨이트가 되거나 범위를 넘는다 → 대표 메시 안에서만 다시 찾는다."""
+    _, ii = tree.query(q)
+    k = int(np.bincount(owner[ii]).argmax())
+    mk = names[k]
+    dd, order = cKDTree(meshes[mk]["co"]).query(q)
+    return mk, order, dd, int((owner[ii] != k).sum())
+
+
 def load_fbx_data(base):
     """모델 FBX를 Blender로 읽은 결과(fbx_data)를 쓴다. 없거나 FBX가 더 새것이면 다시 읽는다."""
     fbx = next(iter(sorted((base / "model").glob("*.fbx"))), None)
@@ -110,7 +122,6 @@ def main():
     names = list(meshes)
     allco = np.concatenate([meshes[k]["co"] for k in names])
     owner = np.concatenate([np.full(len(meshes[k]["co"]), i) for i, k in enumerate(names)])
-    local = np.concatenate([np.arange(len(meshes[k]["co"])) for k in names])
     tree = cKDTree(allco)   # 모든 FBX 정점. 순서가 다른 부위를 짝지을 때 쓰며, 한 번만 만든다
     out = base / "dump_map" / dump.name; out.mkdir(parents=True, exist_ok=True)   # 덤프 폴더마다 따로
     rep = {"dump": str(dump), "components": {}}
@@ -152,12 +163,11 @@ def main():
         if order is None:
             # 정점 수가 다르거나 순서가 다름: 모든 메시를 합쳐 가장 가까운 정점으로 짝짓기
             _, p, sg, s = best_axis_nearest(dp, tree)
-            dd, ii = tree.query(transform(dp, p, sg, s))
-            mk = names[int(np.bincount(owner[ii]).argmax())]; G = meshes[mk]
-            order = local[ii]
+            mk, order, dd, other = nearest_in_mesh(transform(dp, p, sg, s), tree, owner, names, meshes)
+            G = meshes[mk]
             r.update({"fbx_mesh": mk, "axis": {"perm": p, "sign": sg, "scale": s}, "match": "가장 가까운 정점",
                       "nearest_median": float(np.median(dd)), "nearest_max": float(dd.max()),
-                      "other_mesh_hits": int((owner[ii] != names.index(mk)).sum())})
+                      "other_mesh_hits": other})
             if np.median(dd) > 2e-4:   # 0.2 mm보다 멀면 같은 메시가 아님 (무기처럼 모델 FBX에 없는 부위)
                 r = {"verts": len(dp), "skip": "모델 FBX에 맞는 메시 없음 (무기·별도 모델일 수 있음)",
                      "nearest_median": float(np.median(dd))}
