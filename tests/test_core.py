@@ -235,5 +235,17 @@ class DumpTest(unittest.TestCase):
         self.assertEqual(list(order[:3]), [2, 5, 7])
         self.assertTrue(all(0 <= i < len(body) for i in order))           # 범위를 넘지 않는다
 
+
+class KeepName(unittest.TestCase):
+    """blend --redo-weapon: 예전 .blend를 덮어쓰지 않을 새 이름"""
+    def test_numbers_when_taken(self):
+        import zx
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        b = d / "A_Model.blend"
+        self.assertEqual(zx.keep_name(b, "_old").name, "A_Model_old.blend")
+        (d / "A_Model_old.blend").touch()
+        self.assertEqual(zx.keep_name(b, "_old").name, "A_Model_old2.blend")
+
+
 if __name__ == "__main__":
     unittest.main()

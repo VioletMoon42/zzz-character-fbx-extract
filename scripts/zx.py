@@ -348,6 +348,17 @@ def dump(a):
     return 0
 
 
+def keep_name(path, tag):
+    """path 옆에 tag를 붙인, 아직 없는 이름 (<이름><tag>.blend, 있으면 <이름><tag>2.blend …)"""
+    path = Path(path)
+    n = 1
+    while True:
+        p = path.with_name(f"{path.stem}{tag}{n if n > 1 else ''}{path.suffix}")
+        if not p.exists():
+            return p
+        n += 1
+
+
 def blend(a):
     """이미 뽑아 둔 FBX마다 바로 쓰는 .blend를 만든다 (있으면 건너뜀)"""
     c = need_cfg()
@@ -372,10 +383,14 @@ def blend(a):
         return 1
     for f in fbxs:
         b = f.with_suffix(".blend")
+        extras = [] if f.parent.name == "model" else weapons_for(f.parent.name)
+        if b.exists() and getattr(a, "redo_weapon", False) and extras:
+            old = keep_name(b, "_무기수정전")
+            b.rename(old)
+            print(f"  예전 파일은 남겨 둠: {old.relative_to(base)}")
         if b.exists():
             print(f"  있음: {b.relative_to(base)}")
             continue
-        extras = [] if f.parent.name == "model" else weapons_for(f.parent.name)
         print(f"  만드는 중: {b.relative_to(base)}" + (" + 무기" if extras else "") + " (동작이 많으면 몇 분 걸립니다)")
         Z.make_blend(f, base / f"log_{f.parent.name}_blend.txt", extras)
     print(f"\nBlender에서 바로 열면 됩니다. 내 모드 메시를 게임 뼈대에 붙이려면 애드온을 쓰세요: {ADDON}")
@@ -415,6 +430,8 @@ def parser():
     sub.add_parser("map", help="검색 지도 다시 만들기 (게임 업데이트 뒤)")
     bl = sub.add_parser("blend", help="이미 뽑은 FBX로 바로 쓰는 .blend 만들기")
     bl.add_argument("code", nargs="?", help="게임 속 이름")
+    bl.add_argument("--redo-weapon", action="store_true",
+                    help="무기가 든 .blend를 다시 만들기 (예전 파일은 <이름>_무기수정전.blend로 남김. v1.3.8 무기 수정 반영용)")
     return ap
 
 

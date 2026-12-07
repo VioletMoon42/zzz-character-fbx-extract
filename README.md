@@ -72,6 +72,7 @@ AnimeStudio CLI는 게임 파일(.blk)을 **하나씩 따로** 읽습니다. 그
 .\zzz-character-fbx-extract.bat dump Pheony Pheonix
 .\zzz-character-fbx-extract.bat list
 .\zzz-character-fbx-extract.bat blend Astra
+.\zzz-character-fbx-extract.bat blend Sunbringer --redo-weapon
 ```
 - `--clips <정규식>`: 동작 일부만. 동작 이름(`..._Ani_` 다음)의 앞부분에 맞춥니다. 정확히 그 동작 하나만이면 끝에 `$`를 붙입니다.
 - `--with-facial`: 얼굴 동작도
@@ -79,6 +80,7 @@ AnimeStudio CLI는 게임 파일(.blk)을 **하나씩 따로** 읽습니다. 그
 - `--code <게임 속 이름>`: 후보 고르기를 건너뛰고 바로
 - `--no-blend`: `.blend`를 만들지 않음
 - `--no-weapon`: 무기를 뽑지 않음
+- `blend <이름> --redo-weapon`: 무기가 든 `.blend`를 다시 만듭니다. 예전 파일은 `<이름>_무기수정전.blend`로 남깁니다. v1.3.7 이전에 만든 `.blend`는 무기가 손에서 떨어져 있을 수 있으니 한 번 돌려 주세요(FBX는 다시 뽑지 않아도 됩니다).
 
 작업 폴더를 바꾸려면 환경 변수 `ZX_ROOT`를 정합니다.
 
