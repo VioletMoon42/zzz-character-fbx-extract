@@ -1,4 +1,4 @@
-﻿# 뽑은 FBX를 바로 쓸 수 있는 .blend로 만든다 (FBX는 읽기만, 같은 폴더에 <이름>.blend)
+# 뽑은 FBX를 바로 쓸 수 있는 .blend로 만든다 (FBX는 읽기만, 같은 폴더에 <이름>.blend)
 #   blender -b --factory-startup --python zx_make_blend_blender.py -- <fbx> <출력 .blend>
 # - 실제 크기(가져오기 Scale 100: 키 약 1.5 m), 60 fps, 텍스처가 보이는 머티리얼 미리보기
 # - 동작이 여러 개면 NLA로 타임라인 하나에 이어 붙이고, 동작마다 이름표(마커)를 단다.
@@ -18,7 +18,167 @@ if out.exists():
     print(f"ERROR: 이미 있어서 덮어쓰지 않음: {out}")
     sys.exit(1)
 
-def mixed_bind_poses(path):
+def promote_null_bones(root):
+    """Bone_Root 아래에서 뼈(LimbNode)를 자식으로 둔 빈 노드(Null)를 뼈로 바꾼다. 바꾼 개수를 돌려준다.
+    몸 FBX는 Bip001부터 전부 LimbNode인데, 무기 FBX는 무기를 쥔 손까지의 팔 사슬(Bip001 → … → Forearm/Hand)이
+    Null로 나온다. 그대로 가져오면 Blender가 그 Null(손 등)을 뼈대 오브젝트로 바꾸고 메시를 엉뚱한 자리에 붙이며,
+    두 손에 걸친 무기(피닉스)는 손마다 뼈대가 따로 생겨 한쪽 손 뼈를 잃는다. 몸과 같은 구조로 맞추면 둘 다 풀린다."""
+    import collections
+    objs = next((e for e in root.elems if e.id == b"Objects"), None)
+    conns = next((e for e in root.elems if e.id == b"Connections"), None)
+    if objs is None or conns is None:
+        return 0
+    models = {e.props[0]: e for e in objs.elems if e.id == b"Model"}
+    kids = collections.defaultdict(list)
+    for c in conns.elems:
+        if c.props[0] == b"OO" and c.props[1] in models and c.props[2] in models:
+            kids[c.props[2]].append(c.props[1])
+    tops = [u for u, e in models.items() if e.props[1].split(b"\x00")[0] == b"Bone_Root"]
+    count = 0
+
+    def walk(u):
+        nonlocal count
+        has = False
+        for k in kids[u]:
+            has |= walk(k)
+        e = models[u]
+        if e.props[2] == b"LimbNode":
+            return True
+        if has and e.props[2] == b"Null" and u not in tops:
+            e.props[2] = b"LimbNode"
+            count += 1
+            return True
+        return has
+
+    for t in tops:
+        walk(t)
+    return count
+
+
+def import_op(path):
+    """bpy.ops.import_scene.fbx (가져오기 Scale 100) + promote_null_bones"""
+    from io_scene_fbx import parse_fbx
+    orig = parse_fbx.parse
+
+    def parse(fp, *a, **k):
+        r = orig(fp, *a, **k)
+        n = promote_null_bones(r[0])
+        if n:
+            print(f"BONES {Path(fp).name}: 빈 노드 {n}개를 뼈로 바꿔 가져옴(무기 팔 사슬)")
+        return r
+
+    parse_fbx.parse = parse
+    try:
+        bpy.ops.import_scene.fbx(filepath=str(path), global_scale=100.0)
+    finally:
+        parse_fbx.parse = orig
+
+
+def parse_fbx_file(path):
+    from io_scene_fbx import parse_fbx
+    return parse_fbx.parse(str(path))[0]
+
+
+def bind_geometry(root):
+    """메시마다 FBX가 말하는 기준 자세 자리: {메시 이름: (로컬 정점 (n,3), 메시 전역 행렬 TransformLink@Transform, {뼈: 기준 자세 위치})}.
+    가져온 뒤 메시가 뼈대와 같은 기준 자세 자리에 놓였는지 맞대 보는 데 쓴다."""
+    import collections
+    import numpy as np
+    from io_scene_fbx.fbx_utils import array_to_matrix4
+    objs = next(e for e in root.elems if e.id == b"Objects")
+    conns = next(e for e in root.elems if e.id == b"Connections")
+    nodes = {e.props[0]: e for e in objs.elems}
+    up, down = collections.defaultdict(list), collections.defaultdict(list)
+    for c in conns.elems:
+        if c.props[0] == b"OO":
+            up[c.props[1]].append(c.props[2])
+            down[c.props[2]].append(c.props[1])
+
+    def name(e):
+        return e.props[1].split(b"\x00")[0].decode("utf-8", "replace")
+
+    def child(e, i):
+        return next((x for x in e.elems if x.id == i), None)
+
+    out = {}
+    for uid, e in nodes.items():
+        if e.id != b"Deformer" or e.props[2] != b"Cluster":
+            continue
+        link, tx = child(e, b"TransformLink"), child(e, b"Transform")
+        bones = [name(nodes[b]) for b in down[uid] if b in nodes and nodes[b].id == b"Model"]
+        geos = [g for s in up[uid] for g in up[s] if g in nodes and nodes[g].id == b"Geometry"]
+        w = child(e, b"Weights")
+        if link is None or tx is None or not bones or not geos or w is None or not sum(w.props[0]):
+            continue   # 정점이 하나도 안 묶인 빈 클러스터는 행렬이 0인 경우가 있어 뺀다
+        L = array_to_matrix4(link.props[0])
+        for g in geos:
+            for m in up[g]:
+                if m not in nodes or nodes[m].id != b"Model":
+                    continue
+                mn = name(nodes[m])
+                if mn not in out:
+                    v = child(nodes[g], b"Vertices")
+                    vl = np.array(v.props[0], float).reshape(-1, 3) if v is not None else np.zeros((0, 3))
+                    out[mn] = (vl, np.array(L @ array_to_matrix4(tx.props[0])), {})
+                out[mn][2][bones[0]] = np.array(L.translation)
+    return out
+
+
+def fix_mesh_placement(new, geo, skip=()):
+    """가져온 메시가 자기 뼈대와 같은 기준 자세 자리에 있는지 맞대 보고, 통째로 어긋났으면 정점을 옮겨 맞춘다.
+    무기처럼 뼈대 맨 위가 손 같은 빈 노드(Null)인 FBX는 Blender가 그 빈 노드를 뼈대 오브젝트로 바꾸면서
+    메시를 엉뚱한 자리에 붙인다(선브링어 창: 뼈는 손을 따라가는데 메시는 1~2 m 떨어짐).
+    FBX의 기준 자세(뼈 TransformLink, 메시 Transform)로 '뼈대 공간에서 메시가 있어야 할 자리'를 구해 그 자리로 옮긴다.
+    skip: 바인드 포즈 통일 단계에서 이미 정점을 옮긴 메시(그 메시는 FBX 원래 값과 일부러 다르다)."""
+    import numpy as np
+    from mathutils import Matrix
+    for ob in new:
+        key = ob.name if ob.name in geo else ob.name.rsplit(".", 1)[0]   # 같은 이름이 이미 있으면 .001이 붙는다
+        if ob.type != "MESH" or key not in geo or key in skip:
+            continue
+        arm_ = next((md.object for md in ob.modifiers if md.type == "ARMATURE" and md.object), None)
+        vl, MT, links = geo[key]
+        if arm_ is None or len(vl) != len(ob.data.vertices):
+            continue
+        names = [b.name for b in arm_.data.bones if b.name in links]
+        if len(names) < 3:
+            continue
+        # FBX 전역 → 뼈대 공간: 뼈 기준 자세 위치(FBX)와 Blender 뼈 head_local을 맞대 닮음 변환(회전·배율·이동)으로 구한다
+        src = np.array([links[n] for n in names])
+        dst = np.array([list(arm_.data.bones[n].head_local) for n in names])
+        ms, md_ = src.mean(0), dst.mean(0)
+        S, D = src - ms, dst - md_
+        if np.linalg.matrix_rank(S, tol=1e-6) < 2:
+            continue
+        U, sig, Vt = np.linalg.svd(D.T @ S)
+        d = np.sign(np.linalg.det(U @ Vt))
+        R = U @ np.diag([1, 1, d]) @ Vt
+        s = float((sig * [1, 1, d]).sum() / (S ** 2).sum())
+        t = md_ - s * R @ ms
+        bres = float(np.abs((s * (R @ src.T)).T + t - dst).max())
+        if bres > 0.002:   # 뼈끼리도 안 맞으면 판단하지 않는다
+            continue
+        want = (s * (R @ (MT @ np.c_[vl, np.ones(len(vl))].T)[:3])).T + t   # 뼈대 공간에서 있어야 할 자리
+        Ma = np.array(arm_.matrix_world.inverted() @ ob.matrix_world)
+        co = np.zeros(len(vl) * 3)
+        ob.data.vertices.foreach_get("co", co)
+        cur = (Ma @ np.c_[co.reshape(-1, 3), np.ones(len(vl))].T).T[:, :3]
+        err = float(np.linalg.norm(cur - want, axis=1).max())
+        if err <= 0.001:
+            continue
+        X = np.linalg.lstsq(np.c_[cur, np.ones(len(cur))], want, rcond=None)[0]   # 뼈대 공간에서 통째 변환 하나로 맞는지
+        res = float(np.linalg.norm(np.c_[cur, np.ones(len(cur))] @ X - want, axis=1).max())
+        if res > 0.001:
+            print(f"WARN {ob.name}: 기준 자세 자리와 {err:.3f} m 어긋나는데 통째 변환으로 안 맞음(남는 오차 {res:.3f} m), 그대로 둠")
+            continue
+        Xa = Matrix([[*X[:3, i], X[3, i]] for i in range(3)] + [[0, 0, 0, 1]])
+        Mam = Matrix(Ma.tolist())
+        ob.data.transform(Mam.inverted() @ Xa @ Mam, shape_keys=True)
+        ob.data.update()
+        print(f"PLACE {ob.name}: 뼈대 {arm_.name}의 기준 자세 자리로 옮김 (어긋남 {err:.3f} m → {res:.4f} m)")
+
+
+def mixed_bind_poses(path, root=None):
     """같은 뼈를 메시마다 다른 기준 자세(바인드 포즈)로 묶은 FBX를 찾는다.
     예: Severian은 얼굴·눈썹·앞머리 그림자만 등뼈·목·머리를 21 m 옮긴 자리 기준으로 묶여 있다.
     게임은 메시마다 자기 기준 자세를 쓰지만 Blender 뼈는 하나만 가질 수 있어서, 그대로 가져오면 마지막 값을 쓰고
@@ -29,7 +189,8 @@ def mixed_bind_poses(path):
     import collections
     from io_scene_fbx import parse_fbx
     from io_scene_fbx.fbx_utils import array_to_matrix4
-    root, _ = parse_fbx.parse(str(path))
+    if root is None:
+        root, _ = parse_fbx.parse(str(path))
     objs = next(e for e in root.elems if e.id == b"Objects")
     conns = next(e for e in root.elems if e.id == b"Connections")
     nodes = {e.props[0]: e for e in objs.elems}
@@ -233,15 +394,33 @@ def mixed_bind_poses(path):
 
 
 def import_fbx(path):
-    """FBX를 가져온다. 메시마다 기준 자세가 엇갈리면 다수 메시 값으로 통일해 가져오고, 소수 메시는 정점을 옮겨 맞춘다."""
+    """FBX를 가져온다(_import_fbx). 그다음 메시가 자기 뼈대의 기준 자세 자리에 놓였는지 맞대 보고 어긋났으면 옮긴다."""
     try:
-        replace, fix, canon, blend, own = mixed_bind_poses(path)
+        root = parse_fbx_file(path)
+    except Exception as ex:
+        print("WARN FBX 읽기 실패(검사 없이 가져옴):", repr(ex))
+        root = None
+    before = set(bpy.data.objects)
+    touched = _import_fbx(path, root)
+    if root is None or touched is None:
+        return
+    try:
+        fix_mesh_placement([o for o in bpy.data.objects if o not in before], bind_geometry(root), touched)
+    except Exception as ex:
+        print("WARN 메시 자리 검사 실패:", repr(ex))
+
+
+def _import_fbx(path, root=None):
+    """메시마다 기준 자세가 엇갈리면 다수 메시 값으로 통일해 가져오고, 소수 메시는 정점을 옮겨 맞춘다.
+    돌려주는 값: 일부러 정점을 옮긴 메시 이름들 (자리 검사에서 뺄 것), 검사하면 안 되는 상태면 None."""
+    try:
+        replace, fix, canon, blend, own = mixed_bind_poses(path, root)
     except Exception as ex:   # 검사에 실패해도 가져오기는 평소대로
         print("WARN 바인드 포즈 검사 실패:", repr(ex))
         replace = {}
     if not replace:
-        bpy.ops.import_scene.fbx(filepath=str(path), global_scale=100.0)
-        return
+        import_op(path)
+        return set()
     import numpy as np
     from io_scene_fbx import import_fbx as imp
     from mathutils import Matrix
@@ -260,7 +439,7 @@ def import_fbx(path):
 
         imp.elem_find_first = patched
         try:
-            bpy.ops.import_scene.fbx(filepath=str(path), global_scale=100.0)
+            import_op(path)
         finally:
             imp.elem_find_first = orig
         made_actions[:] = [x for x in bpy.data.actions if x not in acts_before]
@@ -281,7 +460,7 @@ def import_fbx(path):
     err = float(res[keep].max()) if keep.any() else 1e9
     if err > 0.01 or keep.sum() < 0.5 * len(src):
         print(f"WARN 축 변환을 못 맞춤(오차 {err:.3f} m, 맞은 뼈 {int(keep.sum())}/{len(src)}): 엇갈린 메시는 옮기지 않음")
-        return
+        return None
     conv = Matrix([[*sol[:3, i], sol[3, i]] for i in range(3)] + [[0, 0, 0, 1]])
     for mesh, G in fix.items():
         ob = next((o for o in new if o.type == "MESH" and o.name == mesh), None)
@@ -364,6 +543,7 @@ def import_fbx(path):
         me.update()
     print(f"BIND {Path(path).name}: 기준 자세 통일, 통째로 옮긴 메시 {', '.join(fix) or '-'}, "
           f"보조 뼈대 {', '.join(a.name for a in helpers) or '-'}, 정점별로 맞춘 메시 {', '.join(blend) or '-'}")
+    return set(fix) | set(own) | set(blend)
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
