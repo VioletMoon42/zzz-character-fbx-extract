@@ -55,13 +55,15 @@ def promote_null_bones(root):
     return count
 
 
-def import_op(path):
-    """bpy.ops.import_scene.fbx (가져오기 Scale 100) + promote_null_bones"""
+def import_op(path, parsed=None):
+    """bpy.ops.import_scene.fbx (가져오기 Scale 100) + promote_null_bones.
+    parsed: 이미 해석해 둔 (root, 버전). 주면 같은 파일을 다시 해석하지 않는다(큰 FBX는 한 번에 1분 가까이 걸린다).
+    가져오기가 면 번호 배열을 그 자리에서 바꿔 쓰므로, 한 번 넘긴 parsed는 다시 쓰면 안 된다."""
     from io_scene_fbx import parse_fbx
     orig = parse_fbx.parse
 
     def parse(fp, *a, **k):
-        r = orig(fp, *a, **k)
+        r = parsed or orig(fp, *a, **k)
         n = promote_null_bones(r[0])
         if n:
             print(f"BONES {Path(fp).name}: 빈 노드 {n}개를 뼈로 바꿔 가져옴(무기 팔 사슬)")
@@ -75,8 +77,9 @@ def import_op(path):
 
 
 def parse_fbx_file(path):
+    """(root, 버전)"""
     from io_scene_fbx import parse_fbx
-    return parse_fbx.parse(str(path))[0]
+    return parse_fbx.parse(str(path))
 
 
 def bind_geometry(root):
@@ -396,30 +399,36 @@ def mixed_bind_poses(path, root=None):
 def import_fbx(path):
     """FBX를 가져온다(_import_fbx). 그다음 메시가 자기 뼈대의 기준 자세 자리에 놓였는지 맞대 보고 어긋났으면 옮긴다."""
     try:
-        root = parse_fbx_file(path)
+        parsed = parse_fbx_file(path)
     except Exception as ex:
         print("WARN FBX 읽기 실패(검사 없이 가져옴):", repr(ex))
-        root = None
+        parsed = None
+    geo = None
+    if parsed:
+        try:
+            geo = bind_geometry(parsed[0])   # 가져오기가 parsed의 배열을 바꾸기 전에 뽑아 둔다
+        except Exception as ex:
+            print("WARN 메시 자리 검사 실패:", repr(ex))
     before = set(bpy.data.objects)
-    touched = _import_fbx(path, root)
-    if root is None or touched is None:
+    touched = _import_fbx(path, parsed)
+    if geo is None or touched is None:
         return
     try:
-        fix_mesh_placement([o for o in bpy.data.objects if o not in before], bind_geometry(root), touched)
+        fix_mesh_placement([o for o in bpy.data.objects if o not in before], geo, touched)
     except Exception as ex:
         print("WARN 메시 자리 검사 실패:", repr(ex))
 
 
-def _import_fbx(path, root=None):
+def _import_fbx(path, parsed=None):
     """메시마다 기준 자세가 엇갈리면 다수 메시 값으로 통일해 가져오고, 소수 메시는 정점을 옮겨 맞춘다.
     돌려주는 값: 일부러 정점을 옮긴 메시 이름들 (자리 검사에서 뺄 것), 검사하면 안 되는 상태면 None."""
     try:
-        replace, fix, canon, blend, own = mixed_bind_poses(path, root)
+        replace, fix, canon, blend, own = mixed_bind_poses(path, parsed and parsed[0])
     except Exception as ex:   # 검사에 실패해도 가져오기는 평소대로
         print("WARN 바인드 포즈 검사 실패:", repr(ex))
         replace = {}
     if not replace:
-        import_op(path)
+        import_op(path, parsed)
         return set()
     import numpy as np
     from io_scene_fbx import import_fbx as imp
@@ -427,7 +436,7 @@ def _import_fbx(path, root=None):
     orig = imp.elem_find_first
     made_actions = []
 
-    def import_with(rep):
+    def import_with(rep, parsed=None):
         """클러스터 기준 자세를 rep대로 바꿔 가져오고 새로 생긴 오브젝트를 돌려준다"""
         before, acts_before = set(bpy.data.objects), set(bpy.data.actions)
 
@@ -439,13 +448,13 @@ def _import_fbx(path, root=None):
 
         imp.elem_find_first = patched
         try:
-            import_op(path)
+            import_op(path, parsed)
         finally:
             imp.elem_find_first = orig
         made_actions[:] = [x for x in bpy.data.actions if x not in acts_before]
         return [o for o in bpy.data.objects if o not in before]
 
-    new = import_with(replace)
+    new = import_with(replace, parsed)
     arm_ = next(o for o in new if o.type == "ARMATURE")
     # FBX 공간 → Blender 월드 변환: 뼈 휴지 위치(이제 다수 메시 기준)와 FBX 값을 맞대어 구한다(축 변환·배율이 버전마다 달라도 맞게)
     # 크기 변환이 섞인 뼈는 Blender 뼈 위치가 FBX 값과 달라질 수 있어, 안 맞는 뼈는 빼 가며 다시 맞춘다

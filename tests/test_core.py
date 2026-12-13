@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="zx_test_")
 os.environ["ZX_ROOT"] = TMP   # 테스트는 임시 작업 폴더만 쓴다
@@ -234,6 +235,31 @@ class DumpTest(unittest.TestCase):
         self.assertEqual((mk, other), ("Body", 1))
         self.assertEqual(list(order[:3]), [2, 5, 7])
         self.assertTrue(all(0 <= i < len(body) for i in order))           # 범위를 넘지 않는다
+
+
+class ZxCommands(unittest.TestCase):
+    def test_extract_passes_no_blend(self):
+        import zx
+        seen = []
+        plan = {"code": "Astra"}
+        with mock.patch.multiple(zx, need_cfg=lambda: {}, ensure_map=lambda: True, print_plan=lambda *a: None,
+                                 run_py=lambda *a: seen.append(a) or 1), \
+                mock.patch.object(zx.zx_find, "find", lambda *a: {"found": True, "plan": plan}):
+            zx.extract(zx.parser().parse_args(["extract", "Astra", "--no-blend"]))
+            zx.extract(zx.parser().parse_args(["extract", "Astra"]))
+        self.assertEqual(seen, [("zx_extract.py", "Astra", "--no-blend"), ("zx_extract.py", "Astra")])
+
+    def test_blend_skips_check_dirs(self):
+        import zx
+        base = zx.Z.char_dir("CheckSkip")
+        for d in ("model", "anim", "anim_weapon", "anim_check", "anim_check_2", "anim_idle"):
+            (base / d).mkdir(parents=True)
+            (base / d / "A.fbx").touch()
+        made = []
+        with mock.patch.object(zx, "need_cfg", lambda: {}), mock.patch.object(zx.Z, "optional_path", lambda *a: None), \
+                mock.patch.object(zx.Z, "make_blend", lambda f, log, extras: made.append((f.parent.name, len(extras)))):
+            zx.blend(zx.parser().parse_args(["blend", "CheckSkip"]))
+        self.assertEqual(made, [("anim", 1), ("model", 0), ("anim_idle", 0)])
 
 
 class KeepName(unittest.TestCase):

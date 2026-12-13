@@ -1,7 +1,7 @@
 ﻿# zzz-character-fbx-extract 한곳 실행기. 인자 없이 돌리면 메뉴가 나온다 (zzz-character-fbx-extract.bat 더블클릭).
 #   python zx.py setup                  설정 만들기 (게임·Blender·도구 위치 찾기, 훅 빌드)
 #   python zx.py extract <이름> [옵션]   찾기 + 뽑기 (지도가 없거나 오래되면 먼저 만든다)
-#       옵션: --code <코드명>  --clips <동작 이름 앞부분 정규식, 예: "Idle_Loop|Evade">  --with-facial  --model-only
+#       옵션: --code <코드명>  --clips <동작 이름 앞부분 정규식, 예: "Idle_Loop|Evade">  --with-facial  --model-only  --no-weapon  --no-blend
 #   python zx.py check <코드명>          대표 동작 3개만 따로 뽑아 실제로 움직이는지 Blender로 확인
 #   python zx.py dump <코드명> [덤프 폴더 이름]   ZZMI 덤프 팔레트 번호 → 뼈 이름 표
 #   python zx.py map                    검색 지도 다시 만들기 (게임 업데이트 뒤, 약 7분)
@@ -256,7 +256,8 @@ def extract(a):
     pl = r["plan"]
     print_plan(name, pl)
     xa = [pl["code"]] + (["--clips", a.clips] if a.clips else []) + (["--with-facial"] if a.with_facial else []) \
-        + (["--model-only"] if a.model_only else []) + (["--no-weapon"] if getattr(a, "no_weapon", False) else [])
+        + (["--model-only"] if a.model_only else []) + (["--no-weapon"] if a.no_weapon else []) \
+        + (["--no-blend"] if a.no_blend else [])
     rc = run_py("zx_extract.py", *xa)
     if rc == 0:
         print(f"\n완료: {Z.char_dir(pl['code'])}\n  model\\ 모델 FBX" + ("" if a.model_only else ", anim\\ 모델 + 동작 FBX"))
@@ -359,6 +360,11 @@ def keep_name(path, tag):
         n += 1
 
 
+def is_check_dir(name):
+    """check 명령이 만든 확인용 폴더(anim_check, anim_check_2 …)인지. 여기에는 .blend를 만들지 않는다"""
+    return re.fullmatch(r"anim_check(_\d+)?", name) is not None
+
+
 def blend(a):
     """이미 뽑아 둔 FBX마다 바로 쓰는 .blend를 만든다 (있으면 건너뜀)"""
     c = need_cfg()
@@ -377,7 +383,7 @@ def blend(a):
         return sorted(w for d in ds if d.is_dir() for w in d.glob("*.fbx"))
 
     fbxs = sorted(f for d in ("model", "anim") for f in (base / d).glob("*.fbx")) + \
-        sorted(f for d in base.glob("anim_*") if not is_wpn(d) for f in d.glob("*.fbx"))
+        sorted(f for d in base.glob("anim_*") if not is_wpn(d) and not is_check_dir(d.name) for f in d.glob("*.fbx"))
     if not fbxs:
         print(f"{base}에 뽑은 FBX가 없습니다. 먼저 캐릭터 뽑기(2번)를 하세요.")
         return 1
@@ -421,6 +427,7 @@ def parser():
     e.add_argument("--with-facial", action="store_true", help="얼굴 동작도")
     e.add_argument("--model-only", action="store_true", help="모델만")
     e.add_argument("--no-weapon", action="store_true", help="무기는 빼고 (기본: 무기 모델이 있으면 같은 동작으로 함께 뽑음)")
+    e.add_argument("--no-blend", action="store_true", help=".blend를 만들지 않는다 (기본: Blender가 있으면 FBX 옆에 만듦)")
     ch = sub.add_parser("check", help="대표 동작만 뽑아 Blender로 움직임 확인")
     ch.add_argument("code", nargs="?", help="게임 속 이름")
     d = sub.add_parser("dump", help="ZZMI 덤프 팔레트 번호 → 뼈 이름 표")
