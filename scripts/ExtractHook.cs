@@ -105,14 +105,29 @@ internal class StartupHook {
         // 뼈대 정보(Avatar)가 없는 사본은 내보내다 실패하니, 실패하면 다음 후보로 넘어간다.
         var animators = new List<object>();
         var clips = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(itemT));
-        var seen = new HashSet<string>();
+        // 같은 이름의 동작이 여러 파일에 있을 수 있다 (예: 처형 동작의 게임플레이용과 연출(컷신)용).
+        // 예전에는 먼저 찾은 하나만 남겨 연출용이 뽑히기도 했다. 이제 모두 내보낸다:
+        // 바인딩이 가장 적은 것(게임플레이용)이 원래 이름, 나머지는 이름 뒤에 _CS2, _CS3 …을 붙인다 (메모리 안에서만 바꾼다).
+        var byName = new Dictionary<string, List<object>>();
+        var order = new List<string>();
         foreach (var it in exportable) {
             string text = (string)fText.GetValue(it); string type = fType.GetValue(it).ToString();
             if (type == "Animator" && modelRx.IsMatch(text)) {
                 animators.Add(it);
                 Console.WriteLine("[훅] 모델 후보 " + animators.Count + ": " + text + " (" + SourceName(it) + ")");
-            } else if (type == "AnimationClip" && clipRx.IsMatch(text) && seen.Add(text)) {
-                clips.Add(it);
+            } else if (type == "AnimationClip" && clipRx.IsMatch(text)) {
+                if (!byName.ContainsKey(text)) { byName[text] = new List<object>(); order.Add(text); }
+                byName[text].Add(it);
+            }
+        }
+        foreach (var text in order) {
+            var same = byName[text].OrderBy(BindingCount).ToList();
+            clips.Add(same[0]);
+            for (int k = 1; k < same.Count; k++) {
+                string alt = text + "_CS" + (k + 1);
+                RenameClip(same[k], fText, alt);
+                clips.Add(same[k]);
+                Console.WriteLine("[훅] 같은 이름 동작: " + text + " → " + alt + " (" + SourceName(same[k]) + ", 바인딩 " + BindingCount(same[k]) + "개, 원래 이름은 " + SourceName(same[0]) + " 바인딩 " + BindingCount(same[0]) + "개)");
             }
         }
         Console.WriteLine("[훅] 동작 " + clips.Count + "개");
@@ -149,6 +164,21 @@ internal class StartupHook {
                 Directory.Delete(outDir, true);   // 방금 이 훅이 만든 (처음엔 비어 있던) 출력 폴더만 비운다
             }
         }
+    }
+
+    // 동작 클립의 바인딩 수 (못 읽으면 아주 큰 값: 뒤로 보낸다)
+    static int BindingCount(object item) {
+        try { return ((ICollection)Get(Get(Get(item, "Asset"), "m_ClipBindingConstant"), "genericBindings")).Count; }
+        catch { return int.MaxValue; }
+    }
+
+    // 내보낼 때 쓰는 이름을 메모리 안에서만 바꾼다 (게임 파일은 건드리지 않음)
+    static void RenameClip(object item, FieldInfo fText, string name) {
+        object asset = Get(item, "Asset");
+        var f = asset.GetType().GetField("m_Name", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        if (f == null) throw new Exception("AnimationClip.m_Name을 못 찾음");
+        f.SetValue(asset, name);
+        fText.SetValue(item, name);
     }
 
     // 항목이 들어 있던 게임 파일 이름 (못 읽으면 "?")
